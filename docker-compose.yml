@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  # Microservicio B: Catálogo de tipos de tareas
+  task-types-service:
+    build:
+      context: ./task-types-service
+      dockerfile: Dockerfile
+    container_name: task-types-service
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+    volumes:
+      - task-types-db:/app/data
+    networks:
+      - microservices-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Microservicio A: Tareas - Réplica 1
+  tasks-service-1:
+    build:
+      context: ./tasks-service
+      dockerfile: Dockerfile
+    container_name: tasks-service-1
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - TASK_TYPES_SERVICE_URL=http://task-types-service:3002
+    volumes:
+      - tasks-db-1:/app/data
+    networks:
+      - microservices-network
+    depends_on:
+      task-types-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Microservicio A: Tareas - Réplica 2
+  tasks-service-2:
+    build:
+      context: ./tasks-service
+      dockerfile: Dockerfile
+    container_name: tasks-service-2
+    ports:
+      - "3003:3001"
+    environment:
+      - PORT=3001
+      - TASK_TYPES_SERVICE_URL=http://task-types-service:3002
+    volumes:
+      - tasks-db-2:/app/data
+    networks:
+      - microservices-network
+    depends_on:
+      task-types-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Load Balancer (NGINX)
+  load-balancer:
+    build:
+      context: ./load-balancer
+      dockerfile: Dockerfile
+    container_name: load-balancer
+    ports:
+      - "8080:80"
+    networks:
+      - microservices-network
+    depends_on:
+      - tasks-service-1
+      - tasks-service-2
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/nginx-health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  microservices-network:
+    driver: bridge
+
+volumes:
+  task-types-db:
+  tasks-db-1:
+  tasks-db-2:
+
